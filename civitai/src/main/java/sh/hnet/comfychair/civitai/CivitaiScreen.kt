@@ -1,6 +1,5 @@
 package sh.hnet.comfychair.civitai
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +36,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,22 +56,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 
 /**
  * The Civitai tab's screen: Civitai's public image feed as a staggered grid — sorted, refreshed
  * and paged by [CivitaiImagesViewModel] under the tab's settings ([CivitaiSettings]), drawn from
- * [CivitaiImageCache], and opened on civitai.com on tap. The app knows only [CivitaiScreen] and
- * [CivitaiTab]; everything else lives in this module (see README.md).
+ * [CivitaiImageCache]. A tap opens the image's generation data — its prompts, each one tap onto
+ * the clipboard — with the way on to its page at civitai.com. The app knows only [CivitaiScreen]
+ * and [CivitaiTab]; everything else lives in this module (see README.md).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +83,9 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     var settingsOpen by remember { mutableStateOf(false) }
+    var detailImage by remember { mutableStateOf<CivitaiImage?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     // The tab's settings decide the feed's key and NSFW filter: applied once at start, and again
     // whenever the settings dialog saves
@@ -108,6 +119,7 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = modifier,
     ) { padding ->
         Column(
@@ -126,7 +138,7 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
                         CircularProgressIndicator()
                     }
                 state.images.isEmpty() && error != null -> EmptyFeed(error, viewModel::retry)
-                else -> Feed(state, cellWidthPx, context, viewModel)
+                else -> Feed(state, cellWidthPx, viewModel, onSelect = { detailImage = it })
             }
             if (settingsOpen) {
                 CivitaiSettingsDialog(
@@ -135,6 +147,17 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
                         CivitaiSettings.save(context, CivitaiSettings.Values(apiKey, includeNsfw))
                         viewModel.applySettings(apiKey, includeNsfw)
                     },
+                )
+            }
+            val detail = detailImage
+            if (detail != null) {
+                ImageDetailDialog(
+                    image = detail,
+                    onOpenPage = { context.startActivity(Intent(Intent.ACTION_VIEW, detail.pageUri())) },
+                    onCopied = { messageRes ->
+                        scope.launch { snackbarHostState.showSnackbar(context.getString(messageRes)) }
+                    },
+                    onDismiss = { detailImage = null },
                 )
             }
         }
@@ -216,7 +239,12 @@ private fun CivitaiSettingsDialog(onDismiss: () -> Unit, onApply: (apiKey: Strin
 }
 
 @Composable
-private fun Feed(state: CivitaiFeedState, cellWidthPx: Int, context: Context, viewModel: CivitaiImagesViewModel) {
+private fun Feed(
+    state: CivitaiFeedState,
+    cellWidthPx: Int,
+    viewModel: CivitaiImagesViewModel,
+    onSelect: (CivitaiImage) -> Unit,
+) {
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         verticalItemSpacing = 8.dp,
@@ -225,9 +253,7 @@ private fun Feed(state: CivitaiFeedState, cellWidthPx: Int, context: Context, vi
         modifier = Modifier.fillMaxSize(),
     ) {
         items(state.images, key = { it.id }) { image ->
-            CivitaiImageCell(image, cellWidthPx) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, image.pageUri()))
-            }
+            CivitaiImageCell(image, cellWidthPx) { onSelect(image) }
         }
         item(key = "footer") {
             // Composed as the grid nears its end, so the next page starts before the end is reached
@@ -240,6 +266,80 @@ private fun Feed(state: CivitaiFeedState, cellWidthPx: Int, context: Context, vi
 /** The image's place on civitai.com: its post when it has one, the image itself otherwise. */
 private fun CivitaiImage.pageUri(): Uri =
     if (postId != 0L) Uri.parse("https://civitai.com/posts/$postId") else Uri.parse(url)
+
+/**
+ * What a tapped image carries: its generation data — the positive and the negative prompt, each
+ * one tap onto the clipboard — and the way out to its page on civitai.com. The feed asks for the
+ * metadata with every page ([CivitaiApi]), so images whose uploader shared it show their prompts
+ * here; the rest say so.
+ */
+@Composable
+private fun ImageDetailDialog(
+    image: CivitaiImage,
+    onOpenPage: () -> Unit,
+    onCopied: (messageRes: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.civitai_detail_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (image.prompt == null && image.negativePrompt == null) {
+                    Text(
+                        stringResource(R.string.civitai_detail_no_data),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    image.prompt?.let { prompt ->
+                        PromptBlock(R.string.civitai_detail_positive, prompt) {
+                            clipboard.setText(AnnotatedString(prompt))
+                            onCopied(R.string.civitai_copied_positive)
+                        }
+                    }
+                    image.negativePrompt?.let { negative ->
+                        PromptBlock(R.string.civitai_detail_negative, negative) {
+                            clipboard.setText(AnnotatedString(negative))
+                            onCopied(R.string.civitai_copied_negative)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onOpenPage) { Text(stringResource(R.string.civitai_detail_open)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.civitai_detail_close)) }
+        },
+    )
+}
+
+/** One prompt of the detail dialog: its label, a Copy button, and the text itself, scrollable
+ * when a generation wrote a long one. */
+@Composable
+private fun PromptBlock(labelRes: Int, prompt: String, onCopy: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(labelRes),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onCopy) { Text(stringResource(R.string.civitai_detail_copy)) }
+        }
+        Text(
+            prompt,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 160.dp)
+                .verticalScroll(rememberScrollState()),
+        )
+    }
+}
 
 @Composable
 private fun CivitaiImageCell(image: CivitaiImage, widthPx: Int, onClick: () -> Unit) {

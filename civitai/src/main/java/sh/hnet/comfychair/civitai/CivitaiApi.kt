@@ -37,6 +37,10 @@ data class CivitaiImage(
     /** False for the feed's few videos, which show a badge instead of a frame. */
     val isImage: Boolean,
     val likeCount: Int,
+    /** The generation's positive prompt; null when the uploader shared no metadata or wrote none. */
+    val prompt: String?,
+    /** The generation's negative prompt; null likewise, and when the generation had none. */
+    val negativePrompt: String?,
 )
 
 /** One page of the feed: its images, and the cursor of the next page (null at the end). */
@@ -103,6 +107,9 @@ internal object CivitaiApi {
         append(FEED_URL)
         append("?limit=").append(PAGE_SIZE)
         append("&sort=").append(URLEncoder.encode(sort.param, "UTF-8"))
+        // Every page asks for the images' generation metadata: the feed answers without it
+        // unless asked (its `withMeta` flag), and the cells' prompts come from it
+        append("&withMeta=true")
         if (cursor != null) {
             append("&cursor=").append(URLEncoder.encode(cursor, "UTF-8"))
         }
@@ -111,7 +118,10 @@ internal object CivitaiApi {
         }
     }
 
-    /** Parses one page of the feed's JSON; internal for the tests. */
+    /**
+     * Parses one page of the feed's JSON; internal for the tests. Items without generation
+     * metadata are left out, so a page can come back shorter than it was asked for.
+     */
     internal fun parsePage(json: String): CivitaiPage {
         val root = JSONObject(json)
         // Failed answers come as {"error": {...}}, {"error": "..."} or {"message": "..."}
@@ -126,6 +136,9 @@ internal object CivitaiApi {
     private fun parseImage(json: JSONObject?): CivitaiImage? {
         json ?: return null
         val url = json.optString("url").takeIf { it.isNotEmpty() } ?: return null
+        // Images whose uploader shared no generation metadata are left out of the feed: the
+        // tab's cells exist to show and copy those prompts
+        val meta = metaOf(json) ?: return null
         return CivitaiImage(
             id = json.optLong("id"),
             url = url,
@@ -134,7 +147,20 @@ internal object CivitaiApi {
             postId = json.optLong("postId"),
             isImage = json.optString("type", "image") == "image",
             likeCount = json.optJSONObject("stats")?.optInt("likeCount") ?: 0,
+            prompt = meta.optString("prompt").takeIf { it.isNotEmpty() },
+            negativePrompt = meta.optString("negativePrompt").takeIf { it.isNotEmpty() },
         )
+    }
+
+    /**
+     * An image's generation metadata: `withMeta=true` answers it as an object, but answers of
+     * another shape — a JSON string, as older ones carried it — are parsed too; null when the
+     * image has none, which leaves it out of the feed.
+     */
+    private fun metaOf(json: JSONObject): JSONObject? = when (val raw = json.opt("meta")) {
+        is JSONObject -> raw
+        is String -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        else -> null
     }
 
     /**

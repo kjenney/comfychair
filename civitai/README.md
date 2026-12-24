@@ -8,11 +8,14 @@ bar descriptor (label and icon), the feed's networking, caching and view model, 
 
 - `CivitaiTab.kt` — the route (`"civitai"`), the label and icon resources, `NavController.navigateToCivitai()`
 - `CivitaiScreen.kt` — the tab's screen: Civitai's public image feed as a staggered grid with sort chips,
-  refresh, paging as the grid nears its end, tap-to-open on civitai.com, and the settings dialog
+  refresh, paging as the grid nears its end, tap-to-open generation data (the prompts, each one tap onto
+  the clipboard) with the way on to civitai.com, and the settings dialog
 - `CivitaiImagesViewModel.kt` — the feed's state: the first page, the next page on scroll, a fresh page
   per sort, refresh or settings change, and the error states
-- `CivitaiApi.kt` — the feed's one request (civitai.com's public `/api/v1/images`; the optional key
-  rides along as a Bearer token) and its JSON; the sort chips offer exactly the orders the endpoint accepts
+- `CivitaiApi.kt` — the feed's one request (civitai.com's public `/api/v1/images`, asking for the images'
+  generation metadata with `withMeta=true`; the optional key rides along as a Bearer token) and its JSON;
+  images whose uploader shared no metadata are left out of the feed, and the sort chips offer exactly
+  the orders the endpoint accepts
 - `CivitaiSettings.kt` — the tab's own settings — the optional API key and the NSFW switch — in their
   own prefs file, apart from the app's `AppSettings`
 - `CivitaiImageCache.kt` — an in-memory LRU of the cells' images, decoded downsampled; nothing on disk

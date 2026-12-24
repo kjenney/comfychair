@@ -11,8 +11,8 @@ class CivitaiApiTest {
         val page = CivitaiApi.parsePage(
             """
             {"items":[
-              {"id":12097475,"url":"https://image.civitai.com/x/original=true/abc.jpeg","width":1520,"height":1952,"type":"image","postId":2669960,"stats":{"likeCount":17310}},
-              {"id":7,"url":"https://image.civitai.com/x/original=true/def.mp4","width":832,"height":1216,"type":"video","stats":{}}
+              {"id":12097475,"url":"https://image.civitai.com/x/original=true/abc.jpeg","width":1520,"height":1952,"type":"image","postId":2669960,"stats":{"likeCount":17310},"meta":{"prompt":"a girl"}},
+              {"id":7,"url":"https://image.civitai.com/x/original=true/def.mp4","width":832,"height":1216,"type":"video","stats":{},"meta":{"prompt":"a cat"}}
             ],"metadata":{"nextCursor":"feed:23320:16382509"}}
             """.trimIndent(),
         )
@@ -74,10 +74,12 @@ class CivitaiApiTest {
     }
 
     @Test
-    fun `the feed url carries the sort, the next page and the nsfw filter`() {
+    fun `the feed url carries the sort, the next page, the metadata request and the nsfw filter`() {
         val first = CivitaiApi.feedUrl(CivitaiSort.HOT, null, includeNsfw = false)
         assertTrue(first.startsWith("https://civitai.com/api/v1/images?limit=30"))
         assertTrue(first.contains("sort=Hot"))
+        // Every page asks for the images' generation metadata, prompts included
+        assertTrue(first.contains("withMeta=true"))
         assertTrue(!first.contains("nsfw"))
 
         val paged = CivitaiApi.feedUrl(CivitaiSort.MOST_REACTIONS, "feed:23320:16382509", includeNsfw = false)
@@ -86,5 +88,52 @@ class CivitaiApiTest {
 
         // The NSFW switch widens the feed to the API's widest level
         assertTrue(CivitaiApi.feedUrl(CivitaiSort.NEWEST, null, includeNsfw = true).contains("nsfw=X"))
+    }
+
+    @Test
+    fun `the meta object carries the prompts`() {
+        val page = CivitaiApi.parsePage(
+            """
+            {"items":[
+              {"id":1,"url":"https://image.civitai.com/x/original=true/a.jpeg","meta":{"prompt":"a girl","negativePrompt":"lowres, blurry"}},
+              {"id":2,"url":"https://image.civitai.com/x/original=true/b.jpeg","meta":{"prompt":"no negative here"}}
+            ]}
+            """
+        )
+        assertEquals("a girl", page.images[0].prompt)
+        assertEquals("lowres, blurry", page.images[0].negativePrompt)
+        assertEquals("no negative here", page.images[1].prompt)
+        assertNull(page.images[1].negativePrompt)
+    }
+
+    @Test
+    fun `images without generation metadata leave the feed`() {
+        val page = CivitaiApi.parsePage(
+            """
+            {"items":[
+              {"id":1,"url":"https://image.civitai.com/x/original=true/a.jpeg","meta":{"prompt":"kept"}},
+              {"id":2,"url":"https://image.civitai.com/x/original=true/b.jpeg","meta":null},
+              {"id":3,"url":"https://image.civitai.com/x/original=true/c.jpeg"},
+              {"id":4,"url":"https://image.civitai.com/x/original=true/d.jpeg","meta":"not json"}
+            ],"metadata":{"nextCursor":"feed:1:4"}}
+            """
+        )
+        // Only the image with metadata survives; the cursor still carries on
+        assertEquals(listOf(1L), page.images.map { it.id })
+        assertEquals("feed:1:4", page.nextCursor)
+    }
+
+    @Test
+    fun `meta carried as a JSON string is parsed too`() {
+        val page = CivitaiApi.parsePage(
+            """
+            {"items":[
+              {"id":1,"url":"https://image.civitai.com/x/original=true/a.jpeg","meta":"{\"prompt\":\"string meta\",\"negativePrompt\":\"\"}"}
+            ]}
+            """
+        )
+        assertEquals("string meta", page.images[0].prompt)
+        // An empty prompt counts as none
+        assertNull(page.images[0].negativePrompt)
     }
 }

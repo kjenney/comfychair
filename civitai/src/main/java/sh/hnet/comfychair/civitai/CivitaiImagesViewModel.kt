@@ -97,6 +97,10 @@ class CivitaiImagesViewModel : ViewModel() {
                             canLoadMore = page.nextCursor != null,
                         )
                     }
+                    // A page whose images were all filtered out (the feed keeps only those with
+                    // generation metadata) leaves the grid as it was; carry on to the next page
+                    // rather than stalling the footer's load-more
+                    if (!replace && page.images.isEmpty() && page.nextCursor != null) startLoad(replace = false)
                 },
                 onFailure = { error ->
                     _state.update { state ->

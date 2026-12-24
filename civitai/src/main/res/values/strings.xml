@@ -18,6 +18,16 @@
     <!-- The grid\'s cells -->
     <string name="civitai_image_description">Image from Civitai</string>
     <string name="civitai_video_badge">Video</string>
+    <!-- The tapped image\'s detail dialog -->
+    <string name="civitai_detail_title">Generation data</string>
+    <string name="civitai_detail_positive">Positive prompt</string>
+    <string name="civitai_detail_negative">Negative prompt</string>
+    <string name="civitai_detail_copy">Copy</string>
+    <string name="civitai_detail_no_data">No generation data for this image.</string>
+    <string name="civitai_detail_open">Open on civitai.com</string>
+    <string name="civitai_detail_close">Close</string>
+    <string name="civitai_copied_positive">Positive prompt copied</string>
+    <string name="civitai_copied_negative">Negative prompt copied</string>
     <!-- The tab\'s settings -->
     <string name="civitai_settings">Settings</string>
     <string name="civitai_settings_title">Civitai settings</string>

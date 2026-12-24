@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,7 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,21 +57,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
  * The Civitai tab's screen: Civitai's public image feed as a staggered grid — sorted, refreshed
- * and paged by [CivitaiImagesViewModel], drawn from [CivitaiImageCache], and opened on civitai.com
- * on tap. The app knows only [CivitaiScreen] and [CivitaiTab]; everything else lives in this
- * module (see README.md).
+ * and paged by [CivitaiImagesViewModel] under the tab's settings ([CivitaiSettings]), drawn from
+ * [CivitaiImageCache], and opened on civitai.com on tap. The app knows only [CivitaiScreen] and
+ * [CivitaiTab]; everything else lives in this module (see README.md).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    var settingsOpen by remember { mutableStateOf(false) }
+
+    // The tab's settings decide the feed's key and NSFW filter: applied once at start, and again
+    // whenever the settings dialog saves
+    LaunchedEffect(Unit) {
+        val settings = CivitaiSettings.load(context)
+        viewModel.applySettings(settings.apiKey, settings.includeNsfw)
+    }
 
     // The grid is two columns with 8 dp gaps and padding; cells ask the CDN for about this many pixels
     val cellWidthPx = with(LocalDensity.current) {
@@ -80,6 +93,12 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
             TopAppBar(
                 title = { Text(stringResource(R.string.civitai_title)) },
                 actions = {
+                    IconButton(onClick = { settingsOpen = true }) {
+                        Icon(
+                            ImageVector.vectorResource(R.drawable.ic_settings),
+                            contentDescription = stringResource(R.string.civitai_settings),
+                        )
+                    }
                     IconButton(onClick = viewModel::refresh, enabled = !state.loading) {
                         Icon(
                             ImageVector.vectorResource(R.drawable.ic_refresh),
@@ -109,8 +128,91 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
                 state.images.isEmpty() && error != null -> EmptyFeed(error, viewModel::retry)
                 else -> Feed(state, cellWidthPx, context, viewModel)
             }
+            if (settingsOpen) {
+                CivitaiSettingsDialog(
+                    onDismiss = { settingsOpen = false },
+                    onApply = { apiKey, includeNsfw ->
+                        CivitaiSettings.save(context, CivitaiSettings.Values(apiKey, includeNsfw))
+                        viewModel.applySettings(apiKey, includeNsfw)
+                    },
+                )
+            }
         }
     }
+}
+
+/**
+ * The tab's settings: an optional civitai.com API key, sent with each feed request as a Bearer
+ * token, and the switch that widens the feed from its SFW default to Civitai's widest NSFW level.
+ * Saving replaces the feed with the new settings' first page.
+ */
+@Composable
+private fun CivitaiSettingsDialog(onDismiss: () -> Unit, onApply: (apiKey: String, includeNsfw: Boolean) -> Unit) {
+    val context = LocalContext.current
+    val saved = remember { CivitaiSettings.load(context) }
+    var apiKey by remember { mutableStateOf(saved.apiKey) }
+    var includeNsfw by remember { mutableStateOf(saved.includeNsfw) }
+    var keyVisible by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.civitai_settings_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text(stringResource(R.string.civitai_settings_api_key)) },
+                    supportingText = { Text(stringResource(R.string.civitai_settings_api_key_hint)) },
+                    singleLine = true,
+                    visualTransformation = if (keyVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { keyVisible = !keyVisible }) {
+                            Icon(
+                                ImageVector.vectorResource(
+                                    if (keyVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                                ),
+                                contentDescription = stringResource(
+                                    if (keyVisible) R.string.civitai_settings_hide_key
+                                    else R.string.civitai_settings_show_key,
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.civitai_settings_nsfw))
+                        Text(
+                            stringResource(R.string.civitai_settings_nsfw_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = includeNsfw, onCheckedChange = { includeNsfw = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onApply(apiKey.trim(), includeNsfw)
+                    onDismiss()
+                },
+            ) { Text(stringResource(R.string.civitai_settings_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.civitai_settings_cancel)) }
+        },
+    )
 }
 
 @Composable

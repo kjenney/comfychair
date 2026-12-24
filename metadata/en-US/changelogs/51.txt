@@ -2,3 +2,4 @@ v0.11.0
 
 New:
 - The Civitai tab shows Civitai's image feed: a grid of community images, sortable (Hot, Most reactions, Most collected, Newest, Most comments, Oldest), refreshable and paged; a tap opens an image on civitai.com
+- Its settings section sets a civitai.com API key and can include NSFW content in the feed

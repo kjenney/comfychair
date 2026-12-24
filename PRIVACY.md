@@ -19,6 +19,7 @@ The app stores the following data locally on your device:
 - **Connection Settings**: Server names, hostnames and ports, the protocol used for each server and the certificate fingerprint you accepted for it
 - **Credentials**: Passwords, tokens and sign-in cookies for your servers, encrypted with a key kept in the Android Keystore that never leaves the device; if the key can't be used, they aren't saved at all rather than stored unencrypted
 - **App Preferences**: UI settings such as live preview, media storage, and debug logging
+- **Civitai Settings**: The API key you set for the Civitai tab and whether its feed includes NSFW content, kept in the tab's own prefs file
 - **Generation Parameters**: Your workflow selections, prompts, and generation settings (dimensions, steps, CFG, etc.)
 - **Generated Media and Sources**: Controlled by the "Media storage" setting, which applies equally to the source images and videos you pick and to Image to Image reference images. By default ("Memory only") generated images and videos are kept only in the device's memory (RAM) and are never written to its storage; switching to this mode deletes any media stored earlier. The other options save the latest results on the device when the app goes to the background ("Memory, saved on exit") or store them as they arrive ("On the device"). When you share a result, a copy is written to the app's private cache for the receiving app and deleted the next time ComfyChair starts. Media you save to the device gallery is yours to manage
 - **Debug Log**: Kept in memory only while debug logging is enabled. Prompts, file names, job IDs, server addresses, workflow names and the titles you give to groups, notes and nodes are replaced with placeholders; node values, server responses and error messages (which can quote addresses, paths or prompts) are not recorded at all, so an exported log does not reveal them
@@ -40,7 +41,7 @@ When you use ComfyChair, the app communicates directly with your configured Comf
 
 ### Data Sent to Civitai
 
-The Civitai tab shows Civitai's public image feed. While the tab is open, the app asks `civitai.com` for that feed — the feed's order and page cursor are the only things it sends — and loads the images from Civitai's content delivery network; tapping an image opens its page on `civitai.com` in your browser. No account is involved and nothing personal is sent: as with the ComfyUI traffic, the request goes directly from your device to Civitai, and the images are kept in memory only, for as long as the tab shows them.
+The Civitai tab shows Civitai's public image feed. While the tab is open, the app asks `civitai.com` for that feed and loads the images from Civitai's content delivery network; tapping an image opens its page on `civitai.com` in your browser. What the feed request carries: the feed's order and page cursor; the tab's NSFW setting, which widens the feed from its SFW default when you turn it on; and, when you set one under the tab's settings, your Civitai API key as a Bearer token. No account is involved and nothing personal is sent: as with the ComfyUI traffic, the request goes directly from your device to Civitai, and the images are kept in memory only, for as long as the tab shows them.
 
 ### What Your Server Shares
 

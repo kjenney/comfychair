@@ -9,8 +9,9 @@ import org.json.JSONObject
 
 /**
  * Civitai's public image feed: its models and the one request that fetches a page of it. The feed
- * needs no key; [CivitaiImagesViewModel] is its only caller. Everything Civitai lives in this
- * module (see README.md).
+ * needs no key — one you set rides along as a Bearer token — and its default shows no NSFW, which
+ * the tab's switch widens; [CivitaiImagesViewModel] is the only caller. Everything Civitai lives
+ * in this module (see README.md).
  */
 
 /** How the feed is ordered; [param] is the value the API's `sort` parameter takes. */
@@ -51,23 +52,32 @@ internal object CivitaiApi {
     private const val FEED_URL = "https://civitai.com/api/v1/images"
     private const val PAGE_SIZE = 30
 
+    // The API's `nsfw` filter is a ceiling over its levels (None < Soft < Mature < X): the feed's
+    // default is None's, and X's shows everything — the settings switch's "on" (probed against the
+    // endpoint: nsfw=X mixes Soft and X items into the feed; nsfw=None or omitted shows None's)
+    private const val NSFW_LEVEL = "X"
+
     // The CDN resizes on demand: ".../original=true/<file>" serves ".../width=640/<file>" instead
     private const val ORIGINAL_SEGMENT = "/original=true/"
 
     private val client = OkHttpClient()
 
-    /** Fetches one page of [sort]'s feed, the page after [cursor] (null: the first page). */
-    suspend fun fetchPage(sort: CivitaiSort, cursor: String?): CivitaiPage = withContext(Dispatchers.IO) {
-        val url = buildString {
-            append(FEED_URL)
-            append("?limit=").append(PAGE_SIZE)
-            append("&sort=").append(URLEncoder.encode(sort.param, "UTF-8"))
-            if (cursor != null) {
-                append("&cursor=").append(URLEncoder.encode(cursor, "UTF-8"))
-            }
+    /**
+     * Fetches one page of [sort]'s feed, the page after [cursor] (null: the first page). [apiKey],
+     * when set, rides along as a Bearer token; [includeNsfw] widens the feed from its SFW default.
+     */
+    suspend fun fetchPage(
+        sort: CivitaiSort,
+        cursor: String?,
+        apiKey: String,
+        includeNsfw: Boolean,
+    ): CivitaiPage = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(feedUrl(sort, cursor, includeNsfw))
+        if (apiKey.isNotEmpty()) {
+            request.header("Authorization", "Bearer $apiKey")
         }
         val body = try {
-            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            client.newCall(request.build()).execute().use { response ->
                 if (!response.isSuccessful) throw CivitaiApiException(network = false, "HTTP ${response.code}")
                 response.body.string()
             }
@@ -82,6 +92,22 @@ internal object CivitaiApi {
             throw e
         } catch (e: Exception) {
             throw CivitaiApiException(network = false, e.message)
+        }
+    }
+
+    /**
+     * The feed's URL: [sort]'s page after [cursor] (null: the first page), widened from the feed's
+     * SFW default to [NSFW_LEVEL] when [includeNsfw]. Internal for the tests.
+     */
+    internal fun feedUrl(sort: CivitaiSort, cursor: String?, includeNsfw: Boolean): String = buildString {
+        append(FEED_URL)
+        append("?limit=").append(PAGE_SIZE)
+        append("&sort=").append(URLEncoder.encode(sort.param, "UTF-8"))
+        if (cursor != null) {
+            append("&cursor=").append(URLEncoder.encode(cursor, "UTF-8"))
+        }
+        if (includeNsfw) {
+            append("&nsfw=").append(NSFW_LEVEL)
         }
     }
 

@@ -72,4 +72,19 @@ class CivitaiApiTest {
         // URLs of another shape are kept as they are
         assertEquals("https://example.com/a.jpg", CivitaiApi.sizedUrl("https://example.com/a.jpg", 640))
     }
+
+    @Test
+    fun `the feed url carries the sort, the next page and the nsfw filter`() {
+        val first = CivitaiApi.feedUrl(CivitaiSort.HOT, null, includeNsfw = false)
+        assertTrue(first.startsWith("https://civitai.com/api/v1/images?limit=30"))
+        assertTrue(first.contains("sort=Hot"))
+        assertTrue(!first.contains("nsfw"))
+
+        val paged = CivitaiApi.feedUrl(CivitaiSort.MOST_REACTIONS, "feed:23320:16382509", includeNsfw = false)
+        assertTrue(paged.contains("sort=Most+Reactions"))
+        assertTrue(paged.contains("cursor=feed%3A23320%3A16382509"))
+
+        // The NSFW switch widens the feed to the API's widest level
+        assertTrue(CivitaiApi.feedUrl(CivitaiSort.NEWEST, null, includeNsfw = true).contains("nsfw=X"))
+    }
 }

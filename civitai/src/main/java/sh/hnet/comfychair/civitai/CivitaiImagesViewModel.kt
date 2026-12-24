@@ -30,7 +30,7 @@ data class CivitaiFeedState(
 
 /**
  * Loads Civitai's public image feed for [CivitaiScreen]: one page up front, more as the grid is
- * scrolled to its end, a fresh page for a sort change or a refresh.
+ * scrolled to its end, a fresh page for a sort change, a refresh or a settings change.
  */
 class CivitaiImagesViewModel : ViewModel() {
     private val _state = MutableStateFlow(CivitaiFeedState())
@@ -39,8 +39,22 @@ class CivitaiImagesViewModel : ViewModel() {
     private var loadJob: Job? = null
     private var cursor: String? = null
     private var lastLoadReplaced = true
+    private var apiKey = ""
+    private var includeNsfw = false
+    private var started = false
 
-    init {
+    /**
+     * Loads the feed under [apiKey] — sent to civitai.com as a Bearer token when set — and
+     * [includeNsfw], the feed's NSFW filter. The screen calls this once at start and whenever the
+     * tab's settings change; the feed restarts from its first page under the new settings.
+     */
+    fun applySettings(apiKey: String, includeNsfw: Boolean) {
+        if (started && apiKey == this.apiKey && includeNsfw == this.includeNsfw) return
+        started = true
+        this.apiKey = apiKey
+        this.includeNsfw = includeNsfw
+        cursor = null
+        _state.update { it.copy(images = emptyList(), canLoadMore = false) }
         startLoad(replace = true)
     }
 
@@ -70,7 +84,7 @@ class CivitaiImagesViewModel : ViewModel() {
         val sort = _state.value.sort
         _state.update { it.copy(loading = true, loadingMore = !replace, error = null) }
         loadJob = viewModelScope.launch {
-            runCatching { CivitaiApi.fetchPage(sort, cursor) }.fold(
+            runCatching { CivitaiApi.fetchPage(sort, cursor, apiKey, includeNsfw) }.fold(
                 onSuccess = { page ->
                     cursor = page.nextCursor
                     _state.update { state ->

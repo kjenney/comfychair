@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.civitai.CivitaiScreen
+import sh.hnet.comfychair.civitai.CivitaiTab
 import sh.hnet.comfychair.navigation.MainRoute
 import sh.hnet.comfychair.navigation.SettingsRoute
 import sh.hnet.comfychair.queue.JobRegistry
@@ -476,6 +478,13 @@ fun MainNavHost(
                                         onUseAsSource = useAsSource
                                     )
                                 }
+
+                                // Civitai tab (local :civitai module — keep this block when merging upstream;
+                                // see civitai/README.md) — start
+                                composable(CivitaiTab.ROUTE) {
+                                    CivitaiScreen()
+                                }
+                                // Civitai tab (local :civitai module) — end
                             }
                             // One switch for the tab over the screens, so choosing a source animates it as a toggle
                             // group does; each screen's top bar keeps its place (SourceSwitchPlaceholder)

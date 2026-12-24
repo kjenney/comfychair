@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Civitai tab in the main navigation bar -->
+    <string name="nav_tab_civitai">Civitai</string>
+    <!-- The Civitai screen -->
+    <string name="civitai_title">Civitai</string>
+    <string name="civitai_placeholder">Models, LoRAs and workflows from Civitai will appear here.\n\nThis tab is a placeholder for now.</string>
+</resources>

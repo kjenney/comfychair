@@ -70,6 +70,9 @@ tasks.configureEach {
 dependencies {
     implementation(libs.androidx.core.ktx)
 
+    // The Civitai tab (local module; see civitai/README.md)
+    implementation(project(":civitai"))
+
     // OkHttp for HTTP/HTTPS requests and WebSocket communication
     implementation(libs.okhttp)
 

@@ -24,4 +24,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "ComfyChair"
 include(":app")
+// The Civitai tab (local module; see civitai/README.md)
+include(":civitai")
  

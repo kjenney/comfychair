@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.civitai.CivitaiTab
+import sh.hnet.comfychair.civitai.navigateToCivitai
 import sh.hnet.comfychair.navigation.MainRoute
 import sh.hnet.comfychair.ui.navigation.OutputTab
 import sh.hnet.comfychair.ui.navigation.isSettingsRoute
@@ -93,6 +95,15 @@ fun MainNavigationBar(
             onClick = { navController.navigateToScreen(MainRoute.Settings) },
             onReselect = { onReopen(MainRoute.Settings) }
         )
+        // Civitai tab (local :civitai module — keep this block when merging upstream; see civitai/README.md) — start
+        TabItem(
+            selected = navBackStackEntry?.destination?.route == CivitaiTab.ROUTE,
+            label = stringResource(CivitaiTab.labelRes),
+            selectedIcon = ImageVector.vectorResource(CivitaiTab.iconRes),
+            icon = ImageVector.vectorResource(CivitaiTab.iconRes),
+            onClick = { navController.navigateToCivitai() }
+        )
+        // Civitai tab (local :civitai module) — end
     }
 }
 

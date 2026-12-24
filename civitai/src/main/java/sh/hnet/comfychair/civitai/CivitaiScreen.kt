@@ -74,12 +74,20 @@ import kotlinx.coroutines.launch
  * The Civitai tab's screen: Civitai's public image feed as a staggered grid — sorted, refreshed
  * and paged by [CivitaiImagesViewModel] under the tab's settings ([CivitaiSettings]), drawn from
  * [CivitaiImageCache]. A tap opens the image's generation data — its prompts, each one tap onto
- * the clipboard — with the way on to its page at civitai.com. The app knows only [CivitaiScreen]
- * and [CivitaiTab]; everything else lives in this module (see README.md).
+ * the clipboard and, when the app wires [onSavePrompt], one tap into its prompt library — with
+ * the way on to its page at civitai.com. The app knows only [CivitaiScreen] and [CivitaiTab];
+ * everything else lives in this module (see README.md).
+ *
+ * [onSavePrompt] hands a prompt to the app's prompt library, which owns the save dialog and the
+ * storage; without one, the prompts only copy.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewModel = viewModel()) {
+fun CivitaiScreen(
+    modifier: Modifier = Modifier,
+    viewModel: CivitaiImagesViewModel = viewModel(),
+    onSavePrompt: ((String) -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     var settingsOpen by remember { mutableStateOf(false) }
@@ -157,6 +165,7 @@ fun CivitaiScreen(modifier: Modifier = Modifier, viewModel: CivitaiImagesViewMod
                     onCopied = { messageRes ->
                         scope.launch { snackbarHostState.showSnackbar(context.getString(messageRes)) }
                     },
+                    onSavePrompt = onSavePrompt,
                     onDismiss = { detailImage = null },
                 )
             }
@@ -269,15 +278,16 @@ private fun CivitaiImage.pageUri(): Uri =
 
 /**
  * What a tapped image carries: its generation data — the positive and the negative prompt, each
- * one tap onto the clipboard — and the way out to its page on civitai.com. The feed asks for the
- * metadata with every page ([CivitaiApi]), so images whose uploader shared it show their prompts
- * here; the rest say so.
+ * one tap onto the clipboard and, when [onSavePrompt] is wired, one tap into the app's prompt
+ * library — and the way out to its page on civitai.com. The feed asks for the metadata with every
+ * page ([CivitaiApi]), so images whose uploader shared it show their prompts here; the rest say so.
  */
 @Composable
 private fun ImageDetailDialog(
     image: CivitaiImage,
     onOpenPage: () -> Unit,
     onCopied: (messageRes: Int) -> Unit,
+    onSavePrompt: ((String) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -286,24 +296,24 @@ private fun ImageDetailDialog(
         title = { Text(stringResource(R.string.civitai_detail_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (image.prompt == null && image.negativePrompt == null) {
+                val prompts = detailPrompts(image)
+                if (prompts.isEmpty()) {
                     Text(
                         stringResource(R.string.civitai_detail_no_data),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    image.prompt?.let { prompt ->
-                        PromptBlock(R.string.civitai_detail_positive, prompt) {
-                            clipboard.setText(AnnotatedString(prompt))
-                            onCopied(R.string.civitai_copied_positive)
-                        }
-                    }
-                    image.negativePrompt?.let { negative ->
-                        PromptBlock(R.string.civitai_detail_negative, negative) {
-                            clipboard.setText(AnnotatedString(negative))
-                            onCopied(R.string.civitai_copied_negative)
-                        }
+                    prompts.forEach { section ->
+                        PromptBlock(
+                            labelRes = section.labelRes,
+                            prompt = section.text,
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(section.text))
+                                onCopied(section.copiedRes)
+                            },
+                            onSave = onSavePrompt?.let { save -> { save(section.text) } },
+                        )
                     }
                 }
             }
@@ -317,10 +327,22 @@ private fun ImageDetailDialog(
     )
 }
 
-/** One prompt of the detail dialog: its label, a Copy button, and the text itself, scrollable
- * when a generation wrote a long one. */
+/** One prompt of the detail dialog: its label, the text, and the message Copy confirms with. */
+internal data class DetailPrompt(val labelRes: Int, val text: String, val copiedRes: Int)
+
+/**
+ * The prompts the detail dialog shows, positive first: the image's own, each as far as the
+ * generation wrote one. Internal for the tests.
+ */
+internal fun detailPrompts(image: CivitaiImage): List<DetailPrompt> = buildList {
+    image.prompt?.let { add(DetailPrompt(R.string.civitai_detail_positive, it, R.string.civitai_copied_positive)) }
+    image.negativePrompt?.let { add(DetailPrompt(R.string.civitai_detail_negative, it, R.string.civitai_copied_negative)) }
+}
+
+/** One prompt of the detail dialog: its label, a Copy button and — when the app wired a prompt
+ * library — a Save button, and the text itself, scrollable when a generation wrote a long one. */
 @Composable
-private fun PromptBlock(labelRes: Int, prompt: String, onCopy: () -> Unit) {
+private fun PromptBlock(labelRes: Int, prompt: String, onCopy: () -> Unit, onSave: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -329,6 +351,9 @@ private fun PromptBlock(labelRes: Int, prompt: String, onCopy: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onCopy) { Text(stringResource(R.string.civitai_detail_copy)) }
+            onSave?.let { save ->
+                TextButton(onClick = save) { Text(stringResource(R.string.civitai_detail_save)) }
+            }
         }
         Text(
             prompt,

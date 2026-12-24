@@ -9,7 +9,8 @@ bar descriptor (label and icon), the feed's networking, caching and view model, 
 - `CivitaiTab.kt` — the route (`"civitai"`), the label and icon resources, `NavController.navigateToCivitai()`
 - `CivitaiScreen.kt` — the tab's screen: Civitai's public image feed as a staggered grid with sort chips,
   refresh, paging as the grid nears its end, tap-to-open generation data (the prompts, each one tap onto
-  the clipboard) with the way on to civitai.com, and the settings dialog
+  the clipboard and, when the app wires its save callback, one tap into the app's prompt library) with the
+  way on to civitai.com, and the settings dialog
 - `CivitaiImagesViewModel.kt` — the feed's state: the first page, the next page on scroll, a fresh page
   per sort, refresh or settings change, and the error states
 - `CivitaiApi.kt` — the feed's one request (civitai.com's public `/api/v1/images`, asking for the images'
@@ -36,7 +37,8 @@ beyond Compose are `okhttp` and `lifecycle-viewmodel-compose`, both already in t
 1. `app/src/main/java/sh/hnet/comfychair/ui/components/MainNavigationBar.kt` — one `TabItem` block after
    Settings, delimited by `// Civitai tab` marker comments
 2. `app/src/main/java/sh/hnet/comfychair/ui/navigation/MainNavHost.kt` — one `composable(CivitaiTab.ROUTE)`
-   registration, delimited by the same markers
+   registration, delimited by the same markers; it wires the tab's save callback to the app's prompt
+   library (`rememberSavePromptToLibrary()`)
 3. Build wiring, one line each: `include(":civitai")` in `settings.gradle.kts`,
    `implementation(project(":civitai"))` in `app/build.gradle.kts`, and the `android-library` plugin alias in
    the root `build.gradle.kts` and `gradle/libs.versions.toml`
@@ -55,4 +57,6 @@ marked blocks — they are the whole integration.
 ## Growing the tab
 
 View models, repositories, networking and navigation within the tab belong to this module. The app only
-knows `CivitaiScreen()` and `CivitaiTab`.
+knows `CivitaiScreen()` and `CivitaiTab`. A tab feature that reaches app-owned data — like the prompt
+library — comes in as a callback the app wires into the screen (`CivitaiScreen`'s `onSavePrompt`), so the
+module stays self-contained and the app's own storage and dialogs stay the app's.

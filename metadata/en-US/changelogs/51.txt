@@ -1,5 +1,5 @@
 v0.11.0
 
 New:
-- The Civitai tab shows Civitai's image feed: a grid of community images that carry generation data, sortable (Hot, Most reactions, Most collected, Newest, Most comments, Oldest), refreshable and paged; a tap opens an image's generation data — its positive and negative prompt, each one tap onto the clipboard — with the way to its page on civitai.com
+- The Civitai tab shows Civitai's image feed: a grid of community images that carry generation data, sortable (Hot, Most reactions, Most collected, Newest, Most comments, Oldest), refreshable and paged; a tap opens an image's generation data — its positive and negative prompt, each one tap onto the clipboard or into the prompt library — with the way to its page on civitai.com
 - Its settings section sets a civitai.com API key and can include NSFW content in the feed

@@ -23,6 +23,7 @@
     <string name="civitai_detail_positive">Positive prompt</string>
     <string name="civitai_detail_negative">Negative prompt</string>
     <string name="civitai_detail_copy">Copy</string>
+    <string name="civitai_detail_save">Save</string>
     <string name="civitai_detail_no_data">No generation data for this image.</string>
     <string name="civitai_detail_open">Open on civitai.com</string>
     <string name="civitai_detail_close">Close</string>

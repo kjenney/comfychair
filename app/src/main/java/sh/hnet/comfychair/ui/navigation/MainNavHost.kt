@@ -82,6 +82,7 @@ import sh.hnet.comfychair.ui.components.WhatsNew
 import sh.hnet.comfychair.ui.components.generation.LocalSourceSwitchAnchors
 import sh.hnet.comfychair.ui.components.generation.SourceSwitchAnchors
 import sh.hnet.comfychair.ui.components.generation.SourceSwitchOverlay
+import sh.hnet.comfychair.ui.components.rememberSavePromptToLibrary
 import sh.hnet.comfychair.ui.components.shared.FORM_PAGE_SNACKBAR_LIFT
 import sh.hnet.comfychair.ui.components.shared.LocalSnackbarLift
 import sh.hnet.comfychair.ui.screens.AboutSettingsScreen
@@ -482,7 +483,7 @@ fun MainNavHost(
                                 // Civitai tab (local :civitai module — keep this block when merging upstream;
                                 // see civitai/README.md) — start
                                 composable(CivitaiTab.ROUTE) {
-                                    CivitaiScreen()
+                                    CivitaiScreen(onSavePrompt = rememberSavePromptToLibrary())
                                 }
                                 // Civitai tab (local :civitai module) — end
                             }

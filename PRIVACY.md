@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective Date**: December 8, 2026
+**Effective Date**: December 24, 2026
 **App**: ComfyChair
 **Developer**: Legal HKr
 
@@ -38,6 +38,10 @@ When you use ComfyChair, the app communicates directly with your configured Comf
 
 **This data is sent only to the server you configure.** ComfyChair does not route your data through any intermediary servers.
 
+### Data Sent to Civitai
+
+The Civitai tab shows Civitai's public image feed. While the tab is open, the app asks `civitai.com` for that feed — the feed's order and page cursor are the only things it sends — and loads the images from Civitai's content delivery network; tapping an image opens its page on `civitai.com` in your browser. No account is involved and nothing personal is sent: as with the ComfyUI traffic, the request goes directly from your device to Civitai, and the images are kept in memory only, for as long as the tab shows them.
+
 ### What Your Server Shares
 
 ComfyUI keeps one history, one input folder and one output folder for everyone who uses the server: they hold the work of every client, the web interface included, and ComfyUI shows them to any client that connects. ComfyChair shows what the server shares in the same way: the gallery shows the server's history, and the generation screens' source picker lists the images and videos in the server's input folder, so a file already there can be used without uploading it again. ComfyUI also reports every client's queued jobs with their workflows; ComfyChair's queue shows other clients' jobs with their prompt and position, without letting you change them. None of this is sent anywhere else, and none of it is logged; it's kept on the device only as the "Media storage" setting allows.
@@ -50,6 +54,8 @@ ComfyChair does not integrate any third-party services such as:
 - Advertising networks
 - Crash reporting services
 - Social media SDKs
+
+None of these is integrated for the Civitai tab either: its feed is fetched with plain HTTP requests to `civitai.com` (see above).
 
 ## Data Security
 

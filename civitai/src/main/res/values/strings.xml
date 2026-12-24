@@ -4,5 +4,18 @@
     <string name="nav_tab_civitai">Civitai</string>
     <!-- The Civitai screen -->
     <string name="civitai_title">Civitai</string>
-    <string name="civitai_placeholder">Models, LoRAs and workflows from Civitai will appear here.\n\nThis tab is a placeholder for now.</string>
+    <string name="civitai_refresh">Refresh</string>
+    <string name="civitai_retry">Retry</string>
+    <string name="civitai_error_network">Couldn\'t reach Civitai. Check your connection.</string>
+    <string name="civitai_error_unexpected">Civitai answered with something unexpected.</string>
+    <!-- The feed\'s orders, as the API takes them -->
+    <string name="civitai_sort_hot">Hot</string>
+    <string name="civitai_sort_reactions">Most reactions</string>
+    <string name="civitai_sort_collected">Most collected</string>
+    <string name="civitai_sort_newest">Newest</string>
+    <string name="civitai_sort_comments">Most comments</string>
+    <string name="civitai_sort_oldest">Oldest</string>
+    <!-- The grid\'s cells -->
+    <string name="civitai_image_description">Image from Civitai</string>
+    <string name="civitai_video_badge">Video</string>
 </resources>

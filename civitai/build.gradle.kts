@@ -32,4 +32,11 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.runtime)
     implementation(libs.navigation.compose)
+
+    // The feed's HTTP and the view model the screen binds to; both already in the shared catalog
+    implementation(libs.okhttp)
+    implementation(libs.lifecycle.viewmodel.compose)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

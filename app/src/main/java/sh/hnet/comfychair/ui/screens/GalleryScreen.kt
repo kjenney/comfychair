@@ -666,6 +666,7 @@ private fun GalleryTopBar(
 
 /** A tile's corners, as the family's Gallery: the viewer flies the medium out of the tile and back with them. */
 private val TILE_CORNER = 6.dp
+private val TILE_PROGRESS_SIZE = 28.dp
 
 /** Between the tiles, as the family's Gallery. */
 private val TILE_GAP = 2.dp
@@ -715,9 +716,9 @@ private fun GridMorphLayer(change: GridMorph, from: GridGeometry, to: GridGeomet
 
 /**
  * A gallery tile, as the family's Gallery draws its tiles (`SelectableFrame`): its thumbnail at the tile's size
- * ([GalleryThumbnails]) cut to the square cell, the empty container before it is there, `broken_image` when the file
- * can't be read, `cloud_off` when it can't be had (offline and not stored, the server not answering); a video's length
- * in a pill at the top end, hidden while selecting.
+ * ([GalleryThumbnails]) cut to the square cell, a progress ring in the empty container while it is read,
+ * `broken_image` when the file can't be read, `cloud_off` when it can't be had (offline and not stored, the server
+ * not answering); a video's length in a pill at the top end, hidden while selecting.
  *
  * @param px The tile's size in pixels
  */
@@ -808,8 +809,14 @@ private fun GalleryTile(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-            // Before the picture is there: the empty container, no indicator over every tile
-            thumb == null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
+            // Before the picture is there: the empty container with a progress ring while its thumbnail is read,
+            // so a grid still fetching doesn't look like one hung
+            thumb == null -> Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                LoadingIndicator(Modifier.size(TILE_PROGRESS_SIZE))
+            }
             else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
                 val unavailable = thumb == Thumb.Unavailable
                 Icon(

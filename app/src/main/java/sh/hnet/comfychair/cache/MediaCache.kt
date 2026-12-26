@@ -188,6 +188,7 @@ object MediaCache {
         generation++
         imageLoads.clear()
         galleryPriorities = emptyMap()
+        MediaProgress.clearAll()
         releaseWaiters()
         GalleryThumbnails.clear()
     }
@@ -636,10 +637,11 @@ object MediaCache {
         if (videoBytes == null) {
             // Fetch video bytes
             videoBytes = suspendCancellableCoroutine { continuation ->
-                client.fetchVideo(key.filename, subfolder, type) { bytes, _ ->
+                client.fetchVideo(key.filename, subfolder, type, { fraction -> MediaProgress.update(keyStr, fraction) }) { bytes, _ ->
                     continuation.resume(bytes)
                 }
             }
+            MediaProgress.clear(keyStr)
 
             // Cache the video bytes
             videoBytes?.let { videoCache.put(keyStr, it, PriorityLruCache.PRIORITY_DEFAULT) }
@@ -670,11 +672,13 @@ object MediaCache {
         val keyStr = key.keyString
 
         // Fetch video bytes
-        val videoBytes = suspendCancellableCoroutine<ByteArray?> { continuation ->
-            client.fetchVideo(key.filename, subfolder, type) { bytes, _ ->
+        val fetched = suspendCancellableCoroutine<ByteArray?> { continuation ->
+            client.fetchVideo(key.filename, subfolder, type, { fraction -> MediaProgress.update(key.keyString, fraction) }) { bytes, _ ->
                 continuation.resume(bytes)
             }
-        } ?: return null
+        }
+        MediaProgress.clear(key.keyString)
+        val videoBytes = fetched ?: return null
 
         // Write video to disk cache
         writeVideoToDisk(context, key, videoBytes)
@@ -729,11 +733,13 @@ object MediaCache {
                         DebugLogger.d(TAG, "fetchImage: ${key.logString} -> no client (offline), cache MISS")
                         return null
                     }
-                    suspendCancellableCoroutine<Bitmap?> { continuation ->
-                        client.fetchImage(key.filename, subfolder, type) { bmp, _ ->
+                    val fetched = suspendCancellableCoroutine<Bitmap?> { continuation ->
+                        client.fetchImage(key.filename, subfolder, type, { fraction -> MediaProgress.update(keyStr, fraction) }) { bmp, _ ->
                             continuation.resume(bmp)
                         }
                     }
+                    MediaProgress.clear(keyStr)
+                    fetched
                 }
             bitmap?.let { bitmapCache.put(keyStr, it, priority) }
             return bitmap
@@ -765,11 +771,13 @@ object MediaCache {
                 }
             }
             val client = comfyUIClient ?: return@withContext null
-            val bytes = suspendCancellableCoroutine<ByteArray?> { continuation ->
-                client.fetchRawBytes(key.filename, subfolder, type) { bytes, _ ->
+            val fetched = suspendCancellableCoroutine<ByteArray?> { continuation ->
+                client.fetchRawBytes(key.filename, subfolder, type, { fraction -> MediaProgress.update(keyStr, fraction) }) { bytes, _ ->
                     continuation.resume(bytes)
                 }
-            } ?: return@withContext null
+            }
+            MediaProgress.clear(keyStr)
+            val bytes = fetched ?: return@withContext null
             // Cleared meanwhile: shown, not kept
             if (generationAtStart == generation) {
                 if (isMemoryFirstMode) {
@@ -820,10 +828,11 @@ object MediaCache {
 
             return withContext(Dispatchers.IO) {
                 val bytes = suspendCancellableCoroutine { continuation ->
-                    client.fetchVideo(key.filename, subfolder, type) { videoBytes, _ ->
+                    client.fetchVideo(key.filename, subfolder, type, { fraction -> MediaProgress.update(key.keyString, fraction) }) { videoBytes, _ ->
                         continuation.resume(videoBytes)
                     }
                 }
+                MediaProgress.clear(key.keyString)
 
                 bytes?.let { videoCache.put(key.keyString, it, PriorityLruCache.PRIORITY_DEFAULT) }
                 bytes
@@ -844,10 +853,11 @@ object MediaCache {
 
                 DebugLogger.d(TAG, "fetchVideoBytes: ${key.logString} -> fetching from server")
                 val bytes = suspendCancellableCoroutine { continuation ->
-                    client.fetchVideo(key.filename, subfolder, type) { videoBytes, _ ->
+                    client.fetchVideo(key.filename, subfolder, type, { fraction -> MediaProgress.update(key.keyString, fraction) }) { videoBytes, _ ->
                         continuation.resume(videoBytes)
                     }
                 }
+                MediaProgress.clear(key.keyString)
 
                 bytes?.let { writeVideoToDisk(context, key, it) }
                 bytes
@@ -1153,6 +1163,7 @@ object MediaCache {
     fun evict(key: MediaCacheKey) {
         val keyStr = key.keyString
         GalleryThumbnails.forget(key)
+        MediaProgress.clear(keyStr)
         bitmapCache.remove(keyStr)
         videoCache.remove(keyStr)
         encodedCache.remove(keyStr)

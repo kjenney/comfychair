@@ -76,7 +76,7 @@ ComfyChair provides a streamlined mobile interface for interacting with ComfyUI 
 
 - **Gallery**:
   - All generated images and videos in an edge-to-edge grid with a collapsing top bar and pull to refresh; videos show their length
-  - Thumbnails load in the background and keep loading when the Gallery isn't the open tab; a fetch that fails is retried with a doubling pause before a tile gives up, and tries again from the start when the connection comes back. A tile waiting for its picture shows a progress ring in its placeholder
+  - Thumbnails load in the background and keep loading when the Gallery isn't the open tab; a fetch that fails is retried with a doubling pause before a tile gives up, and tries again from the start when the connection comes back. A tile waiting for its picture shows a progress ring in its placeholder — with the download's percentage when the server says how long the file is
   - Pinch to change the number of columns (two to five), with the tiles moving to their new places
   - Long press to select items and save, share or delete them together; the other results of the selected jobs are marked, as the server deletes whole jobs
 - **Media viewer**:

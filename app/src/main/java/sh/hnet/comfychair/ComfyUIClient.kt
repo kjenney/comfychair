@@ -1149,9 +1149,14 @@ class ComfyUIClient(
     private fun downloadWithStallDetection(
         call: okhttp3.Call,
         body: ResponseBody,
-        logTag: String
+        logTag: String,
+        onProgress: ((Float) -> Unit)? = null
     ): DownloadResult {
-        val trackedBody = ProgressTrackingResponseBody(body)
+        // The tracking body counts the bytes as they come; with a callback it also reports the fraction of the
+        // file, when the server says how long the file is
+        val trackedBody = ProgressTrackingResponseBody(body) { bytesRead, totalBytes ->
+            if (totalBytes > 0) onProgress?.invoke((bytesRead.toFloat() / totalBytes).coerceIn(0f, 1f))
+        }
         val wasStalled = AtomicBoolean(false)
 
         val watchdogJob = clientScope.launch {
@@ -1187,12 +1192,15 @@ class ComfyUIClient(
     /**
      * Fetches a gallery file's bytes, trying again when a try fails: the server busy, a connection hiccup or a
      * stalled transfer is [FetchRetry]'s, not the file's. The pauses run on [clientScope] and end with the client.
+     * [onProgress], when given, is told the fraction (0..1) of the file as its bytes come — when the server says how
+     * long the file is.
      */
     private fun fetchViewBytes(
         filename: String,
         subfolder: String,
         type: String,
         logTag: String,
+        onProgress: ((Float) -> Unit)? = null,
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
         val baseUrl = getBaseUrl() ?: run {
@@ -1207,7 +1215,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        enqueueViewFetch(request, logTag, 1, callback)
+        enqueueViewFetch(request, logTag, 1, onProgress, callback)
     }
 
     /** One try of [fetchViewBytes]: the bytes when the answer comes, else the failure — and another try after its
@@ -1216,6 +1224,7 @@ class ComfyUIClient(
         request: Request,
         logTag: String,
         attempt: Int,
+        onProgress: ((Float) -> Unit)?,
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
         val call = transferClient.newCall(request)
@@ -1224,22 +1233,22 @@ class ComfyUIClient(
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.d(TAG, "$logTag fetch failed (try $attempt): ${Obfuscator.error(e)}")
                 val failureType = if (call.isCanceled()) ConnectionFailure.STALLED else ConnectionFailure.NETWORK
-                retryViewFetch(request, logTag, attempt, failureType, callback)
+                retryViewFetch(request, logTag, attempt, failureType, onProgress, callback)
             }
 
             override fun onResponse(call: okhttp3.Call, response: Response) {
                 response.use {
                     if (response.isSuccessful) {
-                        val result = downloadWithStallDetection(call, response.body, logTag)
+                        val result = downloadWithStallDetection(call, response.body, logTag, onProgress)
                         val bytes = result.bytes
                         if (bytes != null) {
                             callback(bytes, ConnectionFailure.NONE)
                         } else {
-                            retryViewFetch(request, logTag, attempt, result.failureType, callback)
+                            retryViewFetch(request, logTag, attempt, result.failureType, onProgress, callback)
                         }
                     } else if (response.code >= 500) {
                         // The server was busy or hiccups: another try may answer (a 404 would answer the same)
-                        retryViewFetch(request, logTag, attempt, ConnectionFailure.NETWORK, callback)
+                        retryViewFetch(request, logTag, attempt, ConnectionFailure.NETWORK, onProgress, callback)
                     } else {
                         DebugLogger.w(TAG, "$logTag fetch rejected: ${response.code}")
                         callback(null, ConnectionFailure.NETWORK)
@@ -1255,6 +1264,7 @@ class ComfyUIClient(
         logTag: String,
         attempt: Int,
         failureType: ConnectionFailure,
+        onProgress: ((Float) -> Unit)?,
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
         if (!FetchRetry.shouldRetry(attempt)) {
@@ -1267,7 +1277,7 @@ class ComfyUIClient(
         DebugLogger.w(TAG, "$logTag fetch failed ($failureType) - trying again in ${delayMs} ms (try ${attempt + 1} of ${FetchRetry.MAX_ATTEMPTS})")
         clientScope.launch {
             delay(delayMs)
-            enqueueViewFetch(request, logTag, attempt + 1, callback)
+            enqueueViewFetch(request, logTag, attempt + 1, onProgress, callback)
         }
     }
 
@@ -1281,6 +1291,7 @@ class ComfyUIClient(
      * @param filename The filename of the generated image
      * @param subfolder The subfolder where the image is stored (usually empty or "")
      * @param type The image type (usually "output" or "temp")
+     * @param onProgress Told the fraction (0..1) of the file as its bytes come, when the server says how long it is
      * @param callback Called with the result:
      *                 - bitmap: The decoded image, or null on error
      *                 - failureType: type of failure (NONE for success, STALLED if download stalled, NETWORK for other errors)
@@ -1289,10 +1300,11 @@ class ComfyUIClient(
         filename: String,
         subfolder: String = "",
         type: String = "output",
+        onProgress: ((Float) -> Unit)? = null,
         callback: (bitmap: Bitmap?, failureType: ConnectionFailure) -> Unit
     ) {
         DebugLogger.d(TAG, "Fetching image: ${Obfuscator.filename(filename)}")
-        fetchViewBytes(filename, subfolder, type, "Image") { bytes, failureType ->
+        fetchViewBytes(filename, subfolder, type, "Image", onProgress) { bytes, failureType ->
             val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             callback(bitmap, failureType)
         }
@@ -1308,6 +1320,7 @@ class ComfyUIClient(
      * @param filename The filename of the file
      * @param subfolder The subfolder where the file is stored
      * @param type The file type (usually "output" or "temp")
+     * @param onProgress Told the fraction (0..1) of the file as its bytes come, when the server says how long it is
      * @param callback Called with the result:
      *                 - bytes: The raw file bytes, or null on error
      *                 - failureType: type of failure (NONE for success, STALLED if download stalled, NETWORK for other errors)
@@ -1316,9 +1329,10 @@ class ComfyUIClient(
         filename: String,
         subfolder: String = "",
         type: String = "output",
+        onProgress: ((Float) -> Unit)? = null,
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
-        fetchViewBytes(filename, subfolder, type, "Raw bytes", callback)
+        fetchViewBytes(filename, subfolder, type, "Raw bytes", onProgress, callback)
     }
 
     /**
@@ -1331,6 +1345,7 @@ class ComfyUIClient(
      * @param filename The filename of the generated video
      * @param subfolder The subfolder where the video is stored (usually empty or "video")
      * @param type The video type (usually "output" or "temp")
+     * @param onProgress Told the fraction (0..1) of the file as its bytes come, when the server says how long it is
      * @param callback Called with the result:
      *                 - bytes: The raw video bytes, or null on error
      *                 - failureType: type of failure (NONE for success, STALLED if download stalled, NETWORK for other errors)
@@ -1339,10 +1354,11 @@ class ComfyUIClient(
         filename: String,
         subfolder: String = "",
         type: String = "output",
+        onProgress: ((Float) -> Unit)? = null,
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
         DebugLogger.d(TAG, "Fetching video: ${Obfuscator.filename(filename)}")
-        fetchViewBytes(filename, subfolder, type, "Video", callback)
+        fetchViewBytes(filename, subfolder, type, "Video", onProgress, callback)
     }
 
     /**

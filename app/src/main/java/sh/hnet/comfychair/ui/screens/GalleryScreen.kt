@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalFloatingToolbar
@@ -96,6 +97,7 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.cache.ActiveView
 import sh.hnet.comfychair.cache.GalleryThumbnails
 import sh.hnet.comfychair.cache.MediaCache
+import sh.hnet.comfychair.cache.MediaProgress
 import sh.hnet.comfychair.cache.Thumb
 import sh.hnet.comfychair.navigation.MainRoute
 import sh.hnet.comfychair.storage.AppSettings
@@ -716,9 +718,10 @@ private fun GridMorphLayer(change: GridMorph, from: GridGeometry, to: GridGeomet
 
 /**
  * A gallery tile, as the family's Gallery draws its tiles (`SelectableFrame`): its thumbnail at the tile's size
- * ([GalleryThumbnails]) cut to the square cell, a progress ring in the empty container while it is read,
- * `broken_image` when the file can't be read, `cloud_off` when it can't be had (offline and not stored, the server
- * not answering); a video's length in a pill at the top end, hidden while selecting.
+ * ([GalleryThumbnails]) cut to the square cell, a progress ring in the empty container while it is read — with the
+ * fetch's percentage under it when the server says how long the file is, `broken_image` when the file can't be read,
+ * `cloud_off` when it can't be had (offline and not stored, the server not answering); a video's length in a pill at
+ * the top end, hidden while selecting.
  *
  * @param px The tile's size in pixels
  */
@@ -739,6 +742,8 @@ private fun GalleryTile(
     // Read again once the caches are cleared (a refresh, a disconnect), the picture shown kept meanwhile; until the
     // tile's own size is read, a size in memory stands in
     val generation = MediaCache.generation
+    // The fetch's fraction while it runs, for the placeholder's percentage; null when it isn't known
+    val progress by MediaProgress.flow(cacheKey.keyString).collectAsState()
     // A tile that couldn't be fetched tries again on its own — the server may have been busy while it was read, so
     // [FetchRetry.MAX_ATTEMPTS] reads with [FetchRetry]'s pauses — and again from the first pause when the connection
     // comes back (only such tiles: a reading under way isn't restarted)
@@ -809,13 +814,30 @@ private fun GalleryTile(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-            // Before the picture is there: the empty container with a progress ring while its thumbnail is read,
-            // so a grid still fetching doesn't look like one hung
+            // Before the picture is there: the empty container with the fetch's progress, so a grid still fetching
+            // doesn't look like one hung — the ring with its percentage when the server says how long the file is,
+            // the indeterminate ring while the bytes are only on their way or the thumbnail is being read
             thumb == null -> Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
                 contentAlignment = Alignment.Center
             ) {
-                LoadingIndicator(Modifier.size(TILE_PROGRESS_SIZE))
+                val fraction = progress
+                if (fraction != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.size(TILE_PROGRESS_SIZE),
+                            strokeWidth = 3.dp
+                        )
+                        Text(
+                            "${(fraction * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LoadingIndicator(Modifier.size(TILE_PROGRESS_SIZE))
+                }
             }
             else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
                 val unavailable = thumb == Thumb.Unavailable

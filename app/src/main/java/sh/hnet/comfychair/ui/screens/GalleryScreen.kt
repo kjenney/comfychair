@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.cache.ActiveView
@@ -113,6 +114,7 @@ import sh.hnet.comfychair.ui.components.shared.TooltipIconButton
 import sh.hnet.comfychair.ui.navigation.LocalTabReselects
 import sh.hnet.comfychair.ui.navigation.expandAnimated
 import sh.hnet.comfychair.util.AppErrors
+import sh.hnet.comfychair.util.FetchRetry
 import sh.hnet.comfychair.util.GridGeometry
 import sh.hnet.comfychair.util.GridStep
 import sh.hnet.comfychair.util.Morphs
@@ -736,21 +738,34 @@ private fun GalleryTile(
     // Read again once the caches are cleared (a refresh, a disconnect), the picture shown kept meanwhile; until the
     // tile's own size is read, a size in memory stands in
     val generation = MediaCache.generation
-    // A tile that couldn't be fetched tries again when the connection is back (only such tiles: a reading under way
-    // isn't restarted)
-    var retry by remember { mutableIntStateOf(0) }
+    // A tile that couldn't be fetched tries again on its own — the server may have been busy while it was read, so
+    // [FetchRetry.MAX_ATTEMPTS] reads with [FetchRetry]'s pauses — and again from the first pause when the connection
+    // comes back (only such tiles: a reading under way isn't restarted)
+    var attempts by remember { mutableIntStateOf(0) }
+    var rereads by remember { mutableIntStateOf(0) }
     val thumb by produceState(
         GalleryThumbnails.peek(cacheKey, px) ?: GalleryThumbnails.peekAny(cacheKey),
-        cacheKey.keyString, GalleryThumbnails.sizeFor(px), generation, retry
+        cacheKey.keyString, GalleryThumbnails.sizeFor(px), generation, attempts, rereads
     ) {
         val connection = MediaCache.reconnections
         val read = GalleryThumbnails.peek(cacheKey, px) ?: GalleryThumbnails.load(source, px)
         value = read
-        // Failed after the connection came back while it was being read: once more
-        if (read == Thumb.Unavailable && MediaCache.reconnections != connection) retry++
+        if (read == Thumb.Unavailable) {
+            if (MediaCache.reconnections != connection) {
+                // The connection came back while it was being read: the pauses start over
+                attempts = 0
+                rereads++
+            } else if (FetchRetry.shouldRetry(attempts + 1)) {
+                delay(FetchRetry.delayMsAfterFailure(attempts + 1))
+                attempts++
+            }
+        }
     }
     LaunchedEffect(MediaCache.reconnections) {
-        if (thumb == Thumb.Unavailable) retry++
+        if (thumb == Thumb.Unavailable) {
+            attempts = 0
+            rereads++
+        }
     }
     val bitmap = (thumb as? Thumb.Image)?.bitmap
     val image = remember(bitmap) { bitmap?.asImageBitmap() }

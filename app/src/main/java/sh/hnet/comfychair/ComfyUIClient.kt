@@ -38,6 +38,7 @@ import sh.hnet.comfychair.connection.ServerTrust
 import sh.hnet.comfychair.connection.ServerTrustStore
 import sh.hnet.comfychair.model.AuthCredentials
 import sh.hnet.comfychair.util.DebugLogger
+import sh.hnet.comfychair.util.FetchRetry
 import sh.hnet.comfychair.util.NodeErrors
 import sh.hnet.comfychair.util.Obfuscator
 import sh.hnet.comfychair.util.ProgressTrackingRequestBody
@@ -121,8 +122,17 @@ class ComfyUIClient(
     private val transferClient = serverTrust.configure(
         OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
+            // Its own dispatcher: the Gallery's grid, its prefetch and the viewer ask for many files at once, and the
+            // default's five requests per host make them queue behind hung ones, which read as tiles that never load
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 16
+            })
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.SECONDS)      // Disabled - stall detection handles this
+            // A request the server takes and never answers would wait forever with the read timeout off; the stall
+            // watchdog only covers a body already on its way. Generous: any read in progress resets it, and the
+            // watchdog is stricter (30 s without progress) once a body is flowing
+            .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(0, TimeUnit.SECONDS)     // Disabled - stall detection handles this
     ).build()
 
@@ -1175,8 +1185,98 @@ class ComfyUIClient(
     }
 
     /**
+     * Fetches a gallery file's bytes, trying again when a try fails: the server busy, a connection hiccup or a
+     * stalled transfer is [FetchRetry]'s, not the file's. The pauses run on [clientScope] and end with the client.
+     */
+    private fun fetchViewBytes(
+        filename: String,
+        subfolder: String,
+        type: String,
+        logTag: String,
+        callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
+    ) {
+        val baseUrl = getBaseUrl() ?: run {
+            callback(null, ConnectionFailure.NETWORK)
+            return
+        }
+
+        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
+
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .build()
+
+        enqueueViewFetch(request, logTag, 1, callback)
+    }
+
+    /** One try of [fetchViewBytes]: the bytes when the answer comes, else the failure — and another try after its
+     * pause while [FetchRetry] allows one. */
+    private fun enqueueViewFetch(
+        request: Request,
+        logTag: String,
+        attempt: Int,
+        callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
+    ) {
+        val call = transferClient.newCall(request)
+
+        call.enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: IOException) {
+                DebugLogger.d(TAG, "$logTag fetch failed (try $attempt): ${Obfuscator.error(e)}")
+                val failureType = if (call.isCanceled()) ConnectionFailure.STALLED else ConnectionFailure.NETWORK
+                retryViewFetch(request, logTag, attempt, failureType, callback)
+            }
+
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                response.use {
+                    if (response.isSuccessful) {
+                        val result = downloadWithStallDetection(call, response.body, logTag)
+                        val bytes = result.bytes
+                        if (bytes != null) {
+                            callback(bytes, ConnectionFailure.NONE)
+                        } else {
+                            retryViewFetch(request, logTag, attempt, result.failureType, callback)
+                        }
+                    } else if (response.code >= 500) {
+                        // The server was busy or hiccups: another try may answer (a 404 would answer the same)
+                        retryViewFetch(request, logTag, attempt, ConnectionFailure.NETWORK, callback)
+                    } else {
+                        DebugLogger.w(TAG, "$logTag fetch rejected: ${response.code}")
+                        callback(null, ConnectionFailure.NETWORK)
+                    }
+                }
+            }
+        })
+    }
+
+    /** The failed try behind: the fetch's last when [FetchRetry] is spent, else another one after its pause. */
+    private fun retryViewFetch(
+        request: Request,
+        logTag: String,
+        attempt: Int,
+        failureType: ConnectionFailure,
+        callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
+    ) {
+        if (!FetchRetry.shouldRetry(attempt)) {
+            DebugLogger.w(TAG, "$logTag fetch gave up after $attempt tries ($failureType)")
+            callback(null, failureType)
+            return
+        }
+
+        val delayMs = FetchRetry.delayMsAfterFailure(attempt)
+        DebugLogger.w(TAG, "$logTag fetch failed ($failureType) - trying again in ${delayMs} ms (try ${attempt + 1} of ${FetchRetry.MAX_ATTEMPTS})")
+        clientScope.launch {
+            delay(delayMs)
+            enqueueViewFetch(request, logTag, attempt + 1, callback)
+        }
+    }
+
+    /**
      * Fetch a generated image from the ComfyUI server
      * Downloads and decodes the image into a Bitmap
+     *
+     * A try that fails (the server busy, a stall, a hiccup) is retried up to [FetchRetry.MAX_ATTEMPTS] times, with a
+     * pause that doubles, before the callback sees the failure.
      *
      * @param filename The filename of the generated image
      * @param subfolder The subfolder where the image is stored (usually empty or "")
@@ -1192,48 +1292,18 @@ class ComfyUIClient(
         callback: (bitmap: Bitmap?, failureType: ConnectionFailure) -> Unit
     ) {
         DebugLogger.d(TAG, "Fetching image: ${Obfuscator.filename(filename)}")
-        val baseUrl = getBaseUrl() ?: run {
-            callback(null, ConnectionFailure.NETWORK)
-            return
+        fetchViewBytes(filename, subfolder, type, "Image") { bytes, failureType ->
+            val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            callback(bitmap, failureType)
         }
-
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
-
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .build()
-
-        val call = transferClient.newCall(request)
-
-        call.enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: IOException) {
-                val failureType = if (call.isCanceled()) {
-                    DebugLogger.w(TAG, "Image download stalled")
-                    ConnectionFailure.STALLED
-                } else {
-                    ConnectionFailure.NETWORK
-                }
-                callback(null, failureType)
-            }
-
-            override fun onResponse(call: okhttp3.Call, response: Response) {
-                response.use {
-                    if (response.isSuccessful) {
-                        val result = downloadWithStallDetection(call, response.body, "Image")
-                        val bitmap = result.bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                        callback(bitmap, result.failureType)
-                    } else {
-                        callback(null, ConnectionFailure.NETWORK)
-                    }
-                }
-            }
-        })
     }
 
     /**
      * Fetch raw bytes from the ComfyUI server without decoding.
      * Used for metadata extraction where we need the original file bytes.
+     *
+     * A try that fails (the server busy, a stall, a hiccup) is retried up to [FetchRetry.MAX_ATTEMPTS] times, with a
+     * pause that doubles, before the callback sees the failure.
      *
      * @param filename The filename of the file
      * @param subfolder The subfolder where the file is stored
@@ -1248,47 +1318,15 @@ class ComfyUIClient(
         type: String = "output",
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
-        val baseUrl = getBaseUrl() ?: run {
-            callback(null, ConnectionFailure.NETWORK)
-            return
-        }
-
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
-
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .build()
-
-        val call = transferClient.newCall(request)
-
-        call.enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: IOException) {
-                val failureType = if (call.isCanceled()) {
-                    DebugLogger.w(TAG, "Raw bytes download stalled")
-                    ConnectionFailure.STALLED
-                } else {
-                    ConnectionFailure.NETWORK
-                }
-                callback(null, failureType)
-            }
-
-            override fun onResponse(call: okhttp3.Call, response: Response) {
-                response.use {
-                    if (response.isSuccessful) {
-                        val result = downloadWithStallDetection(call, response.body, "Raw bytes")
-                        callback(result.bytes, result.failureType)
-                    } else {
-                        callback(null, ConnectionFailure.NETWORK)
-                    }
-                }
-            }
-        })
+        fetchViewBytes(filename, subfolder, type, "Raw bytes", callback)
     }
 
     /**
      * Fetch a generated video from the ComfyUI server
      * Downloads the video as raw bytes
+     *
+     * A try that fails (the server busy, a stall, a hiccup) is retried up to [FetchRetry.MAX_ATTEMPTS] times, with a
+     * pause that doubles, before the callback sees the failure.
      *
      * @param filename The filename of the generated video
      * @param subfolder The subfolder where the video is stored (usually empty or "video")
@@ -1304,42 +1342,7 @@ class ComfyUIClient(
         callback: (bytes: ByteArray?, failureType: ConnectionFailure) -> Unit
     ) {
         DebugLogger.d(TAG, "Fetching video: ${Obfuscator.filename(filename)}")
-        val baseUrl = getBaseUrl() ?: run {
-            callback(null, ConnectionFailure.NETWORK)
-            return
-        }
-
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
-
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .build()
-
-        val call = transferClient.newCall(request)
-
-        call.enqueue(object : okhttp3.Callback {
-            override fun onFailure(call: okhttp3.Call, e: IOException) {
-                val failureType = if (call.isCanceled()) {
-                    DebugLogger.w(TAG, "Video download stalled")
-                    ConnectionFailure.STALLED
-                } else {
-                    ConnectionFailure.NETWORK
-                }
-                callback(null, failureType)
-            }
-
-            override fun onResponse(call: okhttp3.Call, response: Response) {
-                response.use {
-                    if (response.isSuccessful) {
-                        val result = downloadWithStallDetection(call, response.body, "Video")
-                        callback(result.bytes, result.failureType)
-                    } else {
-                        callback(null, ConnectionFailure.NETWORK)
-                    }
-                }
-            }
-        })
+        fetchViewBytes(filename, subfolder, type, "Video", callback)
     }
 
     /**

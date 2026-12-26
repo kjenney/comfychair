@@ -8,8 +8,12 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -51,7 +55,11 @@ object GalleryThumbnails {
     private val broken = ConcurrentHashMap.newKeySet<String>()
 
     /** Thumbnails being read, by key: a tile and the prefetch asking for the same one share the reading. */
-    private val reading = ConcurrentHashMap<String, CompletableDeferred<Thumb>>()
+    private val reading = ConcurrentHashMap<String, Deferred<Thumb>>()
+
+    /** Reads run here, off whoever asked: a tile scrolled away, or the Gallery tab left, leaves the reading in
+     * flight to finish and be kept, and the next asker finds its picture in memory. */
+    private val readScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Four decoded at a time; downloads wait for the network, not for this. */
     private val decoding = Dispatchers.IO.limitedParallelism(4)
@@ -84,35 +92,31 @@ object GalleryThumbnails {
     }
 
     /**
-     * The thumbnail for a cell of [px] pixels: from memory, or read. Canceling one caller (a tile scrolled away) doesn't
-     * cancel the reading for another asking for the same; the one reading takes over when that is canceled.
+     * The thumbnail for a cell of [px] pixels: from memory, or read. The reading runs on [readScope], not in the
+     * caller's coroutine: one scrolled away (or the Gallery tab left) doesn't cancel it — it finishes and is kept,
+     * and those asking for the same thumbnail meanwhile share the reading.
      */
     suspend fun load(source: Source, px: Int): Thumb {
         peek(source.key, px)?.let { return it }
         val thumbKey = key(source.key, px)
         while (true) {
-            val mine = CompletableDeferred<Thumb>()
+            // Started only when this asker wins the map; the reading itself outlives whoever waits on it
+            val mine = readScope.async(start = CoroutineStart.LAZY) { read(source, px, thumbKey) }
+            // Gone from the map when the reading ends, whoever is still waiting for it
+            mine.invokeOnCompletion { reading.remove(thumbKey, mine) }
             val running = reading.putIfAbsent(thumbKey, mine)
             if (running != null) {
+                mine.cancel()
                 try {
                     return running.await()
                 } catch (e: CancellationException) {
-                    // Canceled here: gone. Else the one reading was (its tile scrolled away): read it here
+                    // Canceled here: gone. The reading it waited on goes on for the next asker
                     currentCoroutineContext().ensureActive()
                     continue
                 }
             }
-            // Out of the map before the waiters resume: one taking over then starts a reading of its own
-            try {
-                val thumb = read(source, px, thumbKey)
-                reading.remove(thumbKey, mine)
-                mine.complete(thumb)
-                return thumb
-            } catch (e: Throwable) {
-                reading.remove(thumbKey, mine)
-                mine.completeExceptionally(e)
-                throw e
-            }
+            mine.start()
+            return mine.await()
         }
     }
 

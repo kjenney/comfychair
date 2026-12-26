@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective Date**: December 8, 2026
+**Effective Date**: December 26, 2026
 **App**: ComfyChair
 **Developer**: Legal HKr
 
@@ -35,6 +35,7 @@ When you use ComfyChair, the app communicates directly with your configured Comf
 - Generation parameters (dimensions, steps, seed, etc.)
 - Source and reference images for Image to Image and Image to Video, and source videos for Video to Video
 - Workflow configurations
+- The gallery's and viewer's media: requests for the images and videos shown, and for those prefetched around what's on screen (the server's `/view` endpoint); a request that fails is tried again a few times with a doubling pause, and readings started from the gallery finish even when the tab isn't the open one
 
 **This data is sent only to the server you configure.** ComfyChair does not route your data through any intermediary servers.
 
